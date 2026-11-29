@@ -1,12 +1,14 @@
 """전략 B2(D 바구니 50% + M2 바구니 50%)의 이번 주 목표 배분을 계산한다.
 
-입력은 QQQ·TLT·GLD 수정종가(일간)이며, 데이터가 부족하면 None을 반환해 빌드를 깨뜨리지 않는다.
+입력은 D 자산(ALLOC_D_ASSET)과 QQQ·TLT·GLD 수정종가(일간)이며, 데이터가 부족하면 None을 반환해 빌드를 깨뜨리지 않는다.
+상한이 1배를 넘으면 초과분을 2배 ETF로 채우고, 2배 ETF가 없는 자산은 1배로 제한한다.
 """
 import numpy as np
 import pandas as pd
 
 from config import (
     ALLOC_CAPITAL,
+    ALLOC_D_ASSET,
     ALLOC_D_BEAR_MAX,
     ALLOC_D_MAX,
     ALLOC_D_TARGET_VOL,
@@ -16,7 +18,7 @@ from config import (
 
 M2_ASSETS = ["QQQ", "TLT", "GLD"]
 LEV2 = {"QQQ": "QLD", "TLT": "UBT", "GLD": "UGL"}  # 2배 ETF
-DOLLAR_KEYS = ["QQQ", "QLD", "TLT", "UBT", "GLD", "UGL"]
+DOLLAR_KEYS = list(dict.fromkeys([ALLOC_D_ASSET, "QQQ", "QLD", "TLT", "UBT", "GLD", "UGL"]))
 MA_DAYS = 200
 D_VOL_DAYS = 20
 M2_VOL_DAYS = 60
@@ -27,29 +29,35 @@ def _vol(rets: pd.Series) -> float:
     return float(rets.std() * np.sqrt(252))
 
 
-def _sleeve_d(qqq: pd.Series, sleeve: float) -> dict:
-    """D 바구니: QQQ 변동성 목표 + 200일선 아래면 노출 제한."""
-    rets = qqq.pct_change().dropna()
+def _sleeve_d(px_d: pd.Series, sleeve: float) -> dict:
+    """D 바구니: D 자산 변동성 목표 + 200일선 아래면 노출 제한."""
+    rets = px_d.pct_change().dropna()
     v20 = _vol(rets.iloc[-D_VOL_DAYS:])
-    ma = float(qqq.iloc[-MA_DAYS:].mean())
-    last = float(qqq.iloc[-1])
+    ma = float(px_d.iloc[-MA_DAYS:].mean())
+    last = float(px_d.iloc[-1])
     trend_up = last > ma
-    exposure = ALLOC_D_MAX if v20 <= 0 else min(ALLOC_D_MAX, ALLOC_D_TARGET_VOL / v20)
+    lev = LEV2.get(ALLOC_D_ASSET)
+    cap = ALLOC_D_MAX if lev else min(ALLOC_D_MAX, 1.0)
+    exposure = cap if v20 <= 0 else min(cap, ALLOC_D_TARGET_VOL / v20)
     if not trend_up:
         exposure = min(exposure, ALLOC_D_BEAR_MAX)
-    # 1배 초과분은 QLD로: QQQ 비중 u, QLD 비중 l (u + 2l = 노출, u + l = 1) -> 차입 없이 바구니 안에서 해결
-    if exposure > 1:
-        qld_usd = sleeve * (exposure - 1.0)
-        qqq_usd = sleeve * (2.0 - exposure)
+    usd = {k: 0.0 for k in DOLLAR_KEYS}
+    # 1배 초과분은 2배 ETF로: 일반 비중 u, 2배 비중 l (u + 2l = 노출, u + l = 1) -> 차입 없이 바구니 안에서 해결
+    if exposure > 1 and lev:
+        usd[lev] = sleeve * (exposure - 1.0)
+        usd[ALLOC_D_ASSET] = sleeve * (2.0 - exposure)
     else:
-        qqq_usd, qld_usd = sleeve * exposure, 0.0
+        usd[ALLOC_D_ASSET] = sleeve * exposure
     return {
+        "asset": ALLOC_D_ASSET,
         "state": "상승 추세 (200일선 위)" if trend_up else "하락 추세 (200일선 아래, 노출 제한)",
         "exposure": exposure,
         "v20": v20,
         "trend_up": trend_up,
         "vs_ma": last / ma - 1,
-        "usd": {**{k: 0.0 for k in DOLLAR_KEYS}, "QQQ": qqq_usd, "QLD": qld_usd},
+        "ma200": ma,
+        "last": last,
+        "usd": usd,
         "sleeve": sleeve,
     }
 
@@ -103,19 +111,18 @@ def _sleeve_m2(px: pd.DataFrame, sleeve: float) -> dict:
 def compute(px: pd.DataFrame, capital: float = ALLOC_CAPITAL):
     """이번 주 B2 목표 배분을 dict로 반환한다. 데이터가 없거나 짧으면 None."""
     try:
-        if px is None or any(t not in px.columns for t in M2_ASSETS):
+        need = list(dict.fromkeys(M2_ASSETS + [ALLOC_D_ASSET]))
+        if px is None or any(t not in px.columns for t in need):
             return None
-        px = px[M2_ASSETS].dropna()
+        px = px[need].dropna()
         if len(px) < MA_DAYS:
             return None
         sleeve = capital / 2
-        d = _sleeve_d(px["QQQ"], sleeve)
+        d = _sleeve_d(px[ALLOC_D_ASSET], sleeve)
         m2 = _sleeve_m2(px, sleeve)
         dollars = {t: d["usd"][t] + m2["usd"][t] for t in DOLLAR_KEYS}
         dollars["현금"] = capital - sum(dollars.values())  # 음수면 차입
-        q = px["QQQ"]
-        ma200 = float(q.iloc[-MA_DAYS:].mean())
-        last = float(q.iloc[-1])
+        ma200, last = d["ma200"], d["last"]
         return {
             "as_of": px.index[-1].strftime("%Y-%m-%d"),
             "capital": capital,

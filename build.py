@@ -16,7 +16,7 @@ import yfinance as yf
 import allocation
 import backtest
 import stocks
-from config import ALLOC_D_BEAR_MAX, ALLOC_REBAL_BAND, ASSETS, REGIMES, SCORE_LABELS, SCORE_RULES, SCORE_THRESHOLD
+from config import ALLOC_CASH_ETF, ALLOC_D_ASSET, ALLOC_D_BEAR_MAX, ALLOC_REBAL_BAND, ASSETS, REGIMES, SCORE_LABELS, SCORE_RULES, SCORE_THRESHOLD
 
 OUT = Path(__file__).parent / "docs"
 HISTORY_MONTHS = 24
@@ -36,7 +36,7 @@ def fred(series_id: str) -> pd.Series:
 
 def load():
     macro = {s: fred(s) for s in ["INDPRO", "UNRATE", "CPIAUCSL", "T5YIE", "T10Y2Y"]}
-    tickers = sorted(set(ASSETS) | {"SPY", "DBC", "QQQ", "TLT", "GLD"})
+    tickers = sorted(set(ASSETS) | {"SPY", "DBC", "QQQ", "TLT", "GLD", ALLOC_D_ASSET})
     px = yf.download(tickers, period="max", auto_adjust=True, progress=False)["Close"]
     px = px.dropna(how="all")
     return macro, px
@@ -358,13 +358,16 @@ def stocks_pane(groups) -> str:
 def allocation_pane(al) -> str:
     """배분 탭: B2 전략의 이번 주 목표 금액과 입력 지표."""
     e = html.escape
-    head = '<div class="pagehead"><h2>이번 주 배분 (B2: D 50% + M2 50%)</h2></div>'
+    head = '<div class="pagehead"><h2>이번 주 배분 (B2: D 50% + M2 50%, 레버리지 없음)</h2></div>'
     if not al:
         return head + '<div class="card"><p class="mut">데이터 부족</p></div>'
     names = {"QQQ": "나스닥100", "QLD": "나스닥100 2배", "TLT": "미국 장기채", "UBT": "미국 장기채 2배",
-             "GLD": "금", "UGL": "금 2배", "현금": ""}
+             "GLD": "금", "UGL": "금 2배", "SMH": "반도체", "현금": f"{ALLOC_CASH_ETF} 초단기 국채로 보유"}
+    core = {ALLOC_D_ASSET, "QQQ", "TLT", "GLD", "현금"}  # 2배 ETF는 금액이 있을 때만 표시
     rows = ""
     for t, v in al["dollars"].items():
+        if t not in core and abs(v) < 0.5:
+            continue
         label = "차입" if t == "현금" and v < -0.5 else t
         nm = f'<span class="nm">{e(names[t])}</span>' if names[t] else ""
         rows += (
@@ -390,12 +393,12 @@ def allocation_pane(al) -> str:
 <table><tr><th>자산</th><th>금액($)</th><th>비중</th></tr>{rows}</table></div>
 <div class="card"><h2>D 바구니 (50%)</h2><div class="sub">{e(d["state"])}</div>
 <table>
-<tr><td>QQQ 20일 변동성 (V20)</td><td class="r num">{d["v20"]*100:.1f}%</td></tr>
-<tr><td>QQQ 200일선 대비</td><td class="r num">{pct(d["vs_ma"])}</td></tr>
+<tr><td>{d["asset"]} 20일 변동성 (V20)</td><td class="r num">{d["v20"]*100:.1f}%</td></tr>
+<tr><td>{d["asset"]} 200일선 대비</td><td class="r num">{pct(d["vs_ma"])}</td></tr>
 <tr><td>200일선 가격 / 이동 필요</td><td class="r num">${al["qqq_ma200"]:,.2f} / {al["qqq_move_to_cross"]*100:+.1f}%</td></tr>
 <tr><td>노출</td><td class="r num">{d["exposure"]*100:.0f}%</td></tr>
 </table>
-<p class="note">{e(al["formula"])}. 200일선 아래면 최대 {ALLOC_D_BEAR_MAX*100:.0f}%로 제한. 1배 초과분은 QQQ 일부를 QLD로 바꿔 채웁니다(차입 없음).</p></div>
+<p class="note">{e(al["formula"])}. 200일선 아래면 최대 {ALLOC_D_BEAR_MAX*100:.0f}%로 제한. 레버리지 ETF를 쓰지 않도록 최대 노출은 1배입니다.</p></div>
 <div class="card"><h2>M2 바구니 (50%)</h2><div class="sub">{e(m2["state"])} · 총 노출 {m2["exposure"]*100:.0f}%</div>{flag}
 <table><tr><th>자산</th><th>200일선 대비</th><th>투자 가능</th><th>V60</th><th>비중</th></tr>{m2_rows}</table></div>
 </div>
@@ -406,7 +409,7 @@ def allocation_pane(al) -> str:
 <div class="row">매월 말 두 바구니를 50:50으로 재조정합니다.</div>
 <div class="row">대시보드는 평일마다 갱신되지만 금요일 값만 매매에 사용합니다.</div></div>
 <div class="card"><h2>주의</h2>
-<p class="note" style="margin-top:0">과거 백테스트(1999~2026, 합성 데이터 포함) 기준(2배 ETF 비용 반영) 전체 연평균 12.9%, 최대 낙폭 -27%, 2013년 이후 연평균 20.8%입니다. 레버리지 ETF의 실제 금융비용이 더 크면 20%에 못 미칠 수 있습니다. 여러 차례 결과를 본 뒤 고른 조합이라 과대평가 위험이 있습니다. 투자 권유가 아니며 판단과 책임은 사용자에게 있습니다.</p></div>
+<p class="note" style="margin-top:0">레버리지 ETF 없이 D 바구니를 반도체(SMH)로 바꾼 변형입니다. 과거 백테스트(2005-11~2026-11) 기준 연평균 13.9%, 최대 낙폭 -20%, 2013년 이후 연평균 18.4%, 2005~2012 연평균 5.5%입니다. 반도체 한 업종에 집중하므로 반도체가 부진한 시기에는 성과가 크게 낮을 수 있습니다. 여러 차례 결과를 본 뒤 고른 조합이라 과대평가 위험이 있습니다. 투자 권유가 아니며 판단과 책임은 사용자에게 있습니다.</p></div>
 </div></div>"""
 
 

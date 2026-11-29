@@ -82,11 +82,15 @@ SCORE_MIN_COVERAGE = 0.6  # 가중치 기준으로 이 비율 이상의 지표�
 assert sum(v[1] for v in SCORE_RULES.values()) == 100, "SCORE_RULES 가중치 합계가 100이 아닙니다"
 
 
-# ---------- 배분 탭 (전략 B2: D 50% + M2 50%) ----------
+# ---------- 배분 탭 (전략 B2: D 50% + M2 50%, 레버리지 ETF 없는 V3 변형) ----------
+# 해외 레버리지 ETF의 기본예탁금 요건을 피하려고 상한을 1배로 두고, D 바구니 자산을 반도체(SMH)로 바꿨다.
+# 검증: research/no_leverage_long_result.md (2005-11~ 연 13.9%, 최대 낙폭 -20.4%, 2013~ 18.4%)
 ALLOC_CAPITAL = 10000      # 배분 탭 기준 금액(달러)
 ALLOC_D_TARGET_VOL = 0.30  # D 바구니 목표 변동성
-ALLOC_D_MAX = 2.0          # D 바구니 최대 노출(1배 초과분은 QLD)
-ALLOC_D_BEAR_MAX = 0.5     # QQQ가 200일선 아래일 때 D 최대 노출
+ALLOC_D_ASSET = "SMH"      # D 바구니 자산 (기존 B2는 QQQ)
+ALLOC_D_MAX = 1.0          # D 바구니 최대 노출 (1배 초과는 2배 ETF가 있는 자산에서만 가능)
+ALLOC_D_BEAR_MAX = 0.5     # D 자산이 200일선 아래일 때 D 최대 노출
 ALLOC_M2_TARGET_VOL = 0.15 # M2 바구니 목표 변동성
-ALLOC_M2_MAX = 2.0         # M2 바구니 총 노출 상한(2배 ETF로 구현 가능한 최대)
+ALLOC_M2_MAX = 1.0         # M2 바구니 총 노출 상한 (1배 = 레버리지 없음, 2.0이면 2배 ETF 사용)
 ALLOC_REBAL_BAND = 0.05    # 목표와 이 이상 차이 날 때만 조정
+ALLOC_CASH_ETF = "SGOV"    # 현금 대신 보유할 초단기 국채 ETF
