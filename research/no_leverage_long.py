@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import pandas as pd
 import yfinance as yf
 
 import build
@@ -16,7 +17,16 @@ import no_leverage as nl
 
 
 def main():
-    px = yf.download(["QQQ", "TLT", "GLD", "SMH", "SPY"], period="max", auto_adjust=True, progress=False)["Close"].dropna()
+    cols = {}
+    for t in ["QQQ", "TLT", "GLD", "SMH", "SPY"]:
+        for _ in range(3):  # 일시적 다운로드 실패 대비 재시도
+            s = yf.Ticker(t).history(period="max", auto_adjust=True)["Close"]
+            if len(s):
+                break
+        s.index = s.index.tz_localize(None)
+        cols[t] = s
+        print(f"<!-- {t}: {len(s)}행, 시작 {s.index[0]:%Y-%m-%d} -->")
+    px = pd.DataFrame(cols).dropna()
     cash = (build.fred("DTB3") / 100 / 252).reindex(px.index).ffill().fillna(0.0)
     V = {
         "V0 기준(2배 ETF, 상한 2.0)": nl.make(px, cash, "QQQ", ["QQQ", "TLT", "GLD"], 2.0),
