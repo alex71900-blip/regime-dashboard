@@ -1,7 +1,11 @@
 {
-  "updated": "2026-11-29 02:40",
+  "updated": "2026-11-30 23:29",
   "regime": "goldilocks",
   "history": [
+    [
+      "2026-11",
+      "goldilocks"
+    ],
     [
       "2026-10",
       "reflation"
@@ -93,10 +97,6 @@
     [
       "2024-12",
       "reflation"
-    ],
-    [
-      "2024-11",
-      "stagflation"
     ]
   ]
 }
