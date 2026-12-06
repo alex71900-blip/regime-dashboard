@@ -6,7 +6,7 @@
 import html
 import io
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -126,6 +126,7 @@ font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic
 nav{height:56px;display:flex;align-items:center;gap:12px;padding:0 16px}
 nav .t{font-weight:700;font-size:15px;color:var(--primary);letter-spacing:.2px}
 nav .reg{margin-left:auto}
+.upd-top{margin:0 auto 10px;color:var(--muted2);font-size:13px}.upd-top b{color:var(--white)}
 .wrap{max-width:1080px;margin:0 auto;padding:0 16px}
 .tabs{position:sticky;top:0;z-index:5;background:var(--canvas);border-bottom:1px solid var(--hair);display:flex;justify-content:center;gap:4px}
 .tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted2);font:inherit;font-weight:600;padding:14px 22px;cursor:pointer}
@@ -416,6 +417,8 @@ def allocation_pane(al) -> str:
 def render(now, cur, history, p, bt, sk=None, al=None):
     reg = REGIMES[cur["key"]]
     e = html.escape
+    # 상단 표시용: UTC 갱신 시각을 한국 시간(KST, UTC+9)으로 바꾼다
+    now_kst = (datetime.strptime(now, "%Y-%m-%d %H:%M") + timedelta(hours=9)).strftime("%Y-%m-%d %H:%M")
     arrow = lambda up: "▲ 상승" if up else "▼ 하락"
 
     totals = {}
@@ -462,6 +465,7 @@ def render(now, cur, history, p, bt, sk=None, al=None):
 <script>document.documentElement.classList.add('js')</script>
 <style>{CSS}</style></head><body>
 <nav><span class="t">REGIME PORTFOLIO</span><span class="tag cur reg">{e(reg["name"])}</span></nav>
+<div class="wrap upd-top">최신 업데이트 <b class="num">{now_kst} KST</b></div>
 <div class="tabs" role="tablist">
 <button class="tab on" data-tab="now">현재</button><button class="tab" data-tab="alloc">배분</button><button class="tab" data-tab="stocks">종목</button>
 <button class="tab" data-tab="backtest">백테스트</button><button class="tab" data-tab="market">시장</button></div>
